@@ -24,19 +24,16 @@ class AiService {
         }
 
         $systemPrompt = <<<'PROMPT'
-        Redacta dos frases en español y en texto plano.
+        Devuelve únicamente dos oraciones en español, sin etiquetas, encabezados, Markdown ni JSON.
         En la primera frase, menciona la edad declarada y las opciones marcadas. Ejemplo: «La persona declaró tener 48 años y marcó tabaquismo en el cuestionario». Si la lista está vacía, indica que no marcó ninguna opción.
         En la segunda frase, escribe «Este resumen es educativo y no reemplaza la atención médica».
         Usa solo los datos recibidos. No expliques las enfermedades ni sus consecuencias. No calcules puntajes ni estimes niveles de riesgo, probabilidades o diagnósticos. Omite tratamientos y medicación.
         PROMPT;
 
-        return $this->generate(
-            json_encode([
-                'edad_declarada' => (int) $answers['age'],
-                'opciones_marcadas' => $factors,
-            ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
-            $systemPrompt
-        );
+        $age = (int) $answers['age'];
+        $marked = $factors ? implode(', ', $factors) : 'ninguna';
+
+        return $this->generate("Edad declarada: {$age} años. Opciones marcadas: {$marked}.", $systemPrompt);
     }
 
     public function generate(string $prompt, string $systemPrompt): string {

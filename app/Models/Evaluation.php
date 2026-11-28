@@ -2,10 +2,13 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
 
 class Evaluation extends Model
 {
+    public const SUMMARY_UNAVAILABLE = 'No se pudo generar el resumen inteligente en este momento.';
+
     protected $fillable = [
         'user_id',
         'answers',
@@ -18,6 +21,24 @@ class Evaluation extends Model
     ];
 
     protected $appends = ['score'];
+
+    protected function aiSummary(): Attribute
+    {
+        $plainText = static function (?string $summary): ?string {
+            if ($summary === null) {
+                return null;
+            }
+
+            // Conserva la prosa que antecede a una copia de los datos o a un bloque de código.
+            $text = substr($summary, 0, strcspn($summary, '{[`'));
+            $text = str_replace(['**', '__'], '', $text);
+            $text = preg_replace('/^\h*(?:#+\h*)?Frase en (?:español|texto plano)\h*:\h*/imu', '', $text);
+
+            return trim($text) !== '' ? trim($text) : self::SUMMARY_UNAVAILABLE;
+        };
+
+        return Attribute::make(get: $plainText, set: $plainText);
+    }
 
     public function getScoreAttribute(): ?int
     {

@@ -41,7 +41,7 @@ class EvaluationController extends Controller {
             $aiSummary = $aiService->generateEvaluationSummary($answers);
         }
         catch (\RuntimeException $e) {
-            $aiSummary = 'No se pudo generar el resumen inteligente en este momento.';
+            $aiSummary = Evaluation::SUMMARY_UNAVAILABLE;
         }
         $evaluation = Evaluation::create([
             'user_id'    => $request->user()->id,
@@ -54,7 +54,7 @@ class EvaluationController extends Controller {
             'message'    => 'Evaluación registrada correctamente',
             'evaluation' => $evaluation,
             'score'      => $score,
-            'ai_summary' => $aiSummary,
+            'ai_summary' => $evaluation->ai_summary,
         ], 201);
     }
 }
