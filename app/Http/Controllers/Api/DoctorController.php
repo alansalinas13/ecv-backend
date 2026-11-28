@@ -8,10 +8,12 @@ use App\Models\Doctor;
 use App\Models\User;
 
 class DoctorController extends Controller {
+    private const PROFILE_RELATIONS = ['user:id,name,email', 'city', 'hospital'];
+
     // Listar doctores
     public function index() {
         return response()->json(
-            Doctor::with(['user', 'city', 'hospital'])->orderBy('id', 'desc')->get()
+            Doctor::with(self::PROFILE_RELATIONS)->orderBy('id', 'desc')->get()
         );
     }
 
@@ -61,13 +63,13 @@ class DoctorController extends Controller {
 
         return response()->json([
             'message' => 'Doctor creado correctamente',
-            'doctor'  => $doctor->load(['user', 'city', 'hospital']),
+            'doctor'  => $doctor->load(self::PROFILE_RELATIONS),
         ], 201);
     }
 
     // Ver doctor
     public function show($id) {
-        $doctor = Doctor::with(['user', 'city', 'hospital'])->find($id);
+        $doctor = Doctor::with(self::PROFILE_RELATIONS)->find($id);
 
         if (!$doctor) {
             return response()->json([
@@ -80,7 +82,7 @@ class DoctorController extends Controller {
 
     // Actualizar doctor
     public function update(Request $request, $id) {
-        $doctor = Doctor::with(['user', 'city', 'hospital'])->find($id);
+        $doctor = Doctor::find($id);
 
         if (!$doctor) {
             return response()->json([
@@ -113,7 +115,7 @@ class DoctorController extends Controller {
 
         return response()->json([
             'message' => 'Doctor actualizado correctamente',
-            'doctor'  => $doctor->fresh()->load(['user', 'city', 'hospital']),
+            'doctor'  => $doctor->fresh()->load(self::PROFILE_RELATIONS),
         ]);
     }
 

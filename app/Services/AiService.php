@@ -2,62 +2,64 @@
 
 namespace App\Services;
 
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
+use RuntimeException;
 
 class AiService {
-    protected string $baseUrl;
-    protected string $model;
-    protected int $timeout;
-
-    public function __construct() {
-        $this->baseUrl = config('ai.base_url');
-        $this->model = config('ai.model');
-        $this->timeout = (int)config('ai.timeout', 120);
-    }
-
-    public function generateEvaluationSummary(array $answers, int $score, string $riskLevel): string {
-        $systemPrompt = <<<PROMPT
-                        Eres un asistente orientativo sobre salud cardiovascular.
-                        Debes explicar resultados de autoevaluación de forma clara, breve y responsable.
-                        No debes diagnosticar.
-                        No debes afirmar enfermedades.
-                        Debes:
-                        - explicar el nivel de riesgo en lenguaje simple
-                        - mencionar los factores detectados
-                        - sugerir hábitos saludables o seguimiento médico cuando corresponda
-                        - aclarar siempre que esto no reemplaza la consulta médica profesional
-                        Responde en español claro y en un tono empático.
-                        El resumen debe ser breve, claro y útil.
-                        El resumen debe tener entre 120 y 180 palabras como máximo.
-                        No uses Markdown.
-                        No uses asteriscos, negritas, títulos Markdown ni listas con formato especial.
-                        PROMPT;
-
-        $userPrompt = "Genera un resumen orientativo para esta autoevaluación cardiovascular.\n\n"
-            ."Puntaje: {$score}\n"
-            ."Nivel de riesgo: {$riskLevel}\n"
-            ."Respuestas:\n"
-            .json_encode($answers, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
-
-        return $this->generate($userPrompt, $systemPrompt);
-    }
-
-    public function generate(string $prompt, ?string $systemPrompt = null): string {
-        $fullPrompt = $systemPrompt
-            ? $systemPrompt."\n\nUsuario:\n".$prompt
-            : $prompt;
-
-        $response = Http::timeout($this->timeout)
-                        ->post($this->baseUrl.'/api/generate', [
-                            'model'  => $this->model,
-                            'prompt' => $fullPrompt,
-                            'stream' => false,
-                        ]);
-
-        if (!$response->successful()) {
-            throw new \Exception('Error al consultar el servicio de IA');
+    public function generateEvaluationSummary(array $answers): string {
+        $factors = [];
+        foreach ([
+            'smoker' => 'tabaquismo',
+            'hypertension' => 'hipertensión',
+            'diabetes' => 'diabetes',
+            'obesity' => 'obesidad',
+        ] as $field => $label) {
+            if ($answers[$field]) {
+                $factors[] = $label;
+            }
+        }
+        if (!$answers['exercise']) {
+            $factors[] = 'falta de actividad física regular';
         }
 
-        return trim($response->json('response', ''));
+        $systemPrompt = <<<'PROMPT'
+        Redacta dos frases en español y en texto plano.
+        En la primera frase, menciona la edad declarada y las opciones marcadas. Ejemplo: «La persona declaró tener 48 años y marcó tabaquismo en el cuestionario». Si la lista está vacía, indica que no marcó ninguna opción.
+        En la segunda frase, escribe «Este resumen es educativo y no reemplaza la atención médica».
+        Usa solo los datos recibidos. No expliques las enfermedades ni sus consecuencias. No calcules puntajes ni estimes niveles de riesgo, probabilidades o diagnósticos. Omite tratamientos y medicación.
+        PROMPT;
+
+        return $this->generate(
+            json_encode([
+                'edad_declarada' => (int) $answers['age'],
+                'opciones_marcadas' => $factors,
+            ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+            $systemPrompt
+        );
+    }
+
+    public function generate(string $prompt, string $systemPrompt): string {
+        try {
+            $response = Http::timeout((int) config('ai.timeout', 120))
+                ->post(rtrim(config('ai.base_url'), '/').'/api/generate', [
+                    'model'  => config('ai.model'),
+                    'system' => $systemPrompt,
+                    'prompt' => $prompt,
+                    'stream' => false,
+                    'options' => config('ai.options'),
+                ]);
+        }
+        catch (ConnectionException $exception) {
+            throw new RuntimeException('No se pudo establecer conexión con el servicio de IA', 0, $exception);
+        }
+
+        $result = $response->json('response');
+
+        if (!$response->successful() || !is_string($result) || trim($result) === '') {
+            throw new RuntimeException('Respuesta inválida del servicio de IA');
+        }
+
+        return trim($result);
     }
 }

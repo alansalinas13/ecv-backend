@@ -3,142 +3,139 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
-use Illuminate\Http\Request;
 use App\Models\Appointment;
 use App\Models\Doctor;
+use App\Models\User;
 use App\Notifications\AppointmentCreatedNotification;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 
 class AppointmentController extends Controller {
-    // Listar citas según rol
-    public function index(Request $request) {
-        $user = $request->user();
-
-        // Usuario normal
-        if ($user->role == 3) {
-            return response()->json(
-                Appointment::with(['doctor.user', 'doctor.city', 'doctor.hospital'])
-                           ->where('user_id', $user->id)
-                           ->get()
-            );
-        }
-
-        // Doctor
-        if ($user->role == 2) {
-            $doctor = $user->doctor;
-
-            return response()->json(
-                Appointment::with(['user', 'doctor.city', 'doctor.hospital'])
-                           ->where('doctor_id', $doctor->id)
-                           ->get()
-            );
-        }
-
-        // Admin
-        return response()->json(
-            Appointment::with(['user', 'doctor.user', 'doctor.city', 'doctor.hospital'])
-                       ->get()
-        );
+    private function visibleAppointments(User $user): Builder {
+        return match ((int) $user->role) {
+            1 => Appointment::query(),
+            2 => Appointment::whereHas('doctor', fn ($query) => $query->where('user_id', $user->id)),
+            3 => Appointment::where('user_id', $user->id),
+            default => abort(403, 'No autorizado'),
+        };
     }
 
-    // Crear cita (USER)
-    public function store(Request $request) {
+    public function index(Request $request) {
         $user = $request->user();
+        $relations = ['doctor.city', 'doctor.hospital'];
 
         if ($user->role != 3) {
-            return response()->json([
-                'message' => 'Solo usuarios pueden agendar citas'
-            ], 403);
+            $relations[] = 'user:id,name,email,phone';
+        }
+        if ($user->role != 2) {
+            $relations[] = 'doctor.user:id,name';
         }
 
+        return response()->json($this->visibleAppointments($user)->with($relations)->get());
+    }
+
+    public function store(Request $request) {
+        $user = $request->user();
         $validated = $request->validate([
-            'doctor_id'        => ['required', 'exists:doctors,id'],
+            'doctor_id'        => ['required', 'integer', 'exists:doctors,id'],
             'appointment_date' => ['required', 'date', 'after:now'],
         ]);
+        $date = Carbon::parse($validated['appointment_date'])->setTimezone(config('app.timezone'));
 
-        $doctor = Doctor::find($validated['doctor_id']);
+        $appointment = DB::transaction(function () use ($validated, $user, $date) {
+            // Serializa las altas y los cambios de estado para el mismo doctor.
+            $doctor = Doctor::lockForUpdate()->find($validated['doctor_id']);
+            abort_unless($doctor, 404, 'Doctor no encontrado');
 
-        if (!$doctor) {
-            return response()->json([
-                'message' => 'Doctor no encontrado'
-            ], 404);
-        }
-
-        $appointmentTime = date('H:i', strtotime($validated['appointment_date']));
-
-        if ($doctor->start_time && $doctor->end_time) {
-            if ($appointmentTime < $doctor->start_time || $appointmentTime > $doctor->end_time) {
-                return response()->json([
-                    'message' => 'La cita está fuera del horario de atención del doctor'
-                ], 400);
+            $appointmentTime = $date->format('H:i:s');
+            if ($doctor->start_time && $doctor->end_time) {
+                abort_if(
+                    $appointmentTime < date('H:i:s', strtotime($doctor->start_time)) ||
+                    $appointmentTime > date('H:i:s', strtotime($doctor->end_time)),
+                    400,
+                    'La cita está fuera del horario de atención del doctor'
+                );
             }
-        }
 
-        // Validar que no haya duplicado (mismo doctor y hora)
-        $exists = Appointment::where('doctor_id', $validated['doctor_id'])
-                             ->where('appointment_date', $validated['appointment_date'])
-                             ->exists();
+            abort_if(
+                $this->blockingAppointments($doctor->id, $date->toDateTimeString())->exists(),
+                400,
+                'El doctor ya tiene una cita en ese horario'
+            );
 
-        if ($exists) {
-            return response()->json([
-                'message' => 'El doctor ya tiene una cita en ese horario'
-            ], 400);
-        }
+            return Appointment::create([
+                'user_id'          => $user->id,
+                'doctor_id'        => $doctor->id,
+                'appointment_date' => $date->toDateTimeString(),
+            ]);
+        });
 
-        $appointment = Appointment::create([
-            'user_id'          => $user->id,
-            'doctor_id'        => $validated['doctor_id'],
-            'appointment_date' => $validated['appointment_date'],
-        ]);
-
-        $appointment->load(['user', 'doctor.user', 'doctor.city', 'doctor.hospital']);
+        $appointment->load(['user:id,name,email,phone', 'doctor.user', 'doctor.city', 'doctor.hospital']);
 
         if ($appointment->doctor?->user) {
-            $appointment->doctor->user->notify(new AppointmentCreatedNotification($appointment));
+            try {
+                $appointment->doctor->user->notify(new AppointmentCreatedNotification($appointment));
+            }
+            catch (TransportExceptionInterface) {
+                Log::warning('No se pudo enviar la notificación de una cita registrada.');
+            }
+            $appointment->doctor->user->makeHidden(['email', 'phone', 'email_verified_at', 'role', 'created_at', 'updated_at']);
         }
 
         return response()->json($appointment, 201);
     }
 
-    // Ver cita
-    public function show(Request $request, $id) {
-        $appointment = Appointment::with(['user', 'doctor.user', 'doctor.city', 'doctor.hospital'])->find($id);
+    public function show(Request $request, string $id) {
+        $appointment = $this->visibleAppointments($request->user())
+            ->with(['user:id,name,email,phone', 'doctor.user:id,name', 'doctor.city', 'doctor.hospital'])
+            ->find($id);
 
-        if (!$appointment) {
-            return response()->json([
-                'message' => 'Cita no encontrada'
-            ], 404);
-        }
+        abort_unless($appointment, 404, 'Cita no encontrada');
 
         return response()->json($appointment);
     }
 
-    // Doctor cambia estado
-    public function updateStatus(Request $request, $id) {
+    public function updateStatus(Request $request, string $id) {
         $appointment = Appointment::find($id);
-
-        if (!$appointment) {
-            return response()->json([
-                'message' => 'Cita no encontrada'
-            ], 404);
-        }
-
+        abort_unless($appointment, 404, 'Cita no encontrada');
         $user = $request->user();
+        abort_unless($appointment->doctor?->user_id === $user->id, 403, 'No autorizado');
 
-        // Solo doctor asignado
-        if ($user->role != 2 || $appointment->doctor->user_id != $user->id) {
-            return response()->json([
-                'message' => 'No autorizado'
-            ], 403);
-        }
-        // El doctor asignado puede marcar la cita como pendiente, confirmada, cancelada o completada.
         $validated = $request->validate([
-            'status' => ['required', 'in:pending,confirmed,cancelled,completed']
+            'status' => ['required', 'in:pending,confirmed,cancelled,completed'],
         ]);
 
-        $appointment->update([
-            'status' => $validated['status']
-        ]);
+        $appointment = DB::transaction(function () use ($appointment, $user, $validated) {
+            $doctor = Doctor::lockForUpdate()->find($appointment->doctor_id);
+            abort_unless($doctor, 404, 'Cita no encontrada');
+            abort_unless($doctor->user_id === $user->id, 403, 'No autorizado');
+
+            $current = Appointment::find($appointment->id);
+            abort_unless($current, 404, 'Cita no encontrada');
+
+            if ($current->status === 'cancelled' && $validated['status'] !== 'cancelled') {
+                abort_if(
+                    $this->blockingAppointments($current->doctor_id, $current->appointment_date)->exists(),
+                    400,
+                    'El doctor ya tiene una cita en ese horario'
+                );
+            }
+
+            $current->update(['status' => $validated['status']]);
+
+            return $current;
+        });
 
         return response()->json($appointment);
+    }
+
+    private function blockingAppointments(int $doctorId, string $date): Builder {
+        return Appointment::where('doctor_id', $doctorId)
+            ->where('appointment_date', $date)
+            ->where('status', '!=', 'cancelled');
     }
 }

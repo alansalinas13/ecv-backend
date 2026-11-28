@@ -12,7 +12,7 @@ class PostController extends Controller
     // Listar posts con autor y comentarios
     public function index()
     {
-        $posts = Post::with(['user', 'comments.user'])
+        $posts = Post::with(['user:id,name', 'comments.user:id,name'])
                      ->latest()
                      ->get();
 
@@ -35,14 +35,14 @@ class PostController extends Controller
 
         return response()->json([
             'message' => 'Post creado correctamente',
-            'post' => $post->load('user'),
+            'post' => $post->load('user:id,name'),
         ], 201);
     }
 
     // Ver un post
     public function show($id)
     {
-        $post = Post::with(['user', 'comments.user'])->find($id);
+        $post = Post::with(['user:id,name', 'comments.user:id,name'])->find($id);
 
         if (!$post) {
             return response()->json([

@@ -30,8 +30,8 @@ Route::middleware(['auth:sanctum', 'role:3'])->get('/user-test', function () {
 
 Route::prefix('auth')->group(function () {
 
-    Route::post('/register', [AuthController::class, 'register']);
-    Route::post('/login', [AuthController::class, 'login']);
+    Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:10,1');
+    Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
 
     Route::middleware('auth:sanctum')->group(function () {
         Route::post('/logout', [AuthController::class, 'logout']);
@@ -54,13 +54,13 @@ Route::middleware('auth:sanctum')->group(function () {
 
     ////citas
     Route::get('/appointments', [AppointmentController::class, 'index']);
-    Route::get('/appointments/{id}', [AppointmentController::class, 'show']);
+    Route::get('/appointments/{id}', [AppointmentController::class, 'show'])->whereNumber('id');
 
     // USER
     Route::middleware('role:3')->post('/appointments', [AppointmentController::class, 'store']);
 
     // DOCTOR
-    Route::middleware('role:2')->put('/appointments/{id}/status', [AppointmentController::class, 'updateStatus']);
+    Route::middleware('role:2')->put('/appointments/{id}/status', [AppointmentController::class, 'updateStatus'])->whereNumber('id');
 
     // POSTS
     Route::get('/posts', [PostController::class, 'index']);
@@ -74,8 +74,10 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::delete('/comments/{id}', [CommentController::class, 'destroy']);
 
     //evaluaciones
-    Route::get('/evaluations', [EvaluationController::class, 'index']);
-    Route::post('/evaluations', [EvaluationController::class, 'store']);
+    Route::middleware('role:3')->group(function () {
+        Route::get('/evaluations', [EvaluationController::class, 'index']);
+        Route::post('/evaluations', [EvaluationController::class, 'store'])->middleware('throttle:10,1');
+    });
 
     //hospitales
     Route::get('/hospitals', [HospitalController::class, 'index']);
@@ -97,8 +99,10 @@ Route::middleware('auth:sanctum')->group(function () {
     });
 
     //ai
-    Route::post('/ai/test', [AiController::class, 'test']);
-    Route::post('/ai/assistant', [AiController::class, 'assistant']);
+    Route::middleware('throttle:10,1')->group(function () {
+        Route::post('/ai/test', [AiController::class, 'test']);
+        Route::post('/ai/assistant', [AiController::class, 'assistant']);
+    });
 });
 
 Route::middleware(['auth:sanctum', 'role:1'])->group(function () {

@@ -44,6 +44,7 @@ class UserController extends Controller {
             'email'    => $validated['email'],
             'password' => Hash::make($validated['password']),
             'role'     => $validated['role'],
+            'phone'    => $validated['phone'] ?? null,
         ]);
 
         return response()->json([

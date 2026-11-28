@@ -30,7 +30,7 @@ class CommentController extends Controller {
 
         return response()->json([
             'message' => 'Comentario creado correctamente',
-            'comment' => $comment->load('user'),
+            'comment' => $comment->load('user:id,name'),
         ], 201);
     }
 

@@ -18,7 +18,7 @@ class EvaluationController extends Controller {
 
     public function store(Request $request, AiService $aiService) {
         $validated = $request->validate([
-            'answers'              => ['required', 'array'],
+            'answers'              => ['required', 'array:age,smoker,hypertension,diabetes,obesity,exercise'],
             'answers.age'          => ['required', 'integer', 'min:1'],
             'answers.smoker'       => ['required', 'boolean'],
             'answers.hypertension' => ['required', 'boolean'],
@@ -29,34 +29,7 @@ class EvaluationController extends Controller {
 
         $answers = $validated['answers'];
 
-        $score = 0;
-
-        if ($answers['age'] >= 60) {
-            $score += 2;
-        }
-        elseif ($answers['age'] >= 45) {
-            $score += 1;
-        }
-
-        if ($answers['smoker']) {
-            $score += 2;
-        }
-
-        if ($answers['hypertension']) {
-            $score += 2;
-        }
-
-        if ($answers['diabetes']) {
-            $score += 2;
-        }
-
-        if ($answers['obesity']) {
-            $score += 1;
-        }
-
-        if (!$answers['exercise']) {
-            $score += 1;
-        }
+        $score = Evaluation::calculateScore($answers);
 
         $riskLevel = match (true) {
             $score >= 7 => 'high',
@@ -64,16 +37,10 @@ class EvaluationController extends Controller {
             default => 'low',
         };
 
-        $aiSummary = null;
-
         try {
-            $aiSummary = $aiService->generateEvaluationSummary(
-                $validated['answers'],
-                $score,
-                $riskLevel
-            );
+            $aiSummary = $aiService->generateEvaluationSummary($answers);
         }
-        catch (\Throwable $e) {
+        catch (\RuntimeException $e) {
             $aiSummary = 'No se pudo generar el resumen inteligente en este momento.';
         }
         $evaluation = Evaluation::create([
