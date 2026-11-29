@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use Illuminate\Support\Arr;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
@@ -23,17 +24,28 @@ class AiService {
             $factors[] = 'falta de actividad física regular';
         }
 
-        $systemPrompt = <<<'PROMPT'
-        Devuelve únicamente dos oraciones en español, sin etiquetas, encabezados, Markdown ni JSON.
-        En la primera frase, menciona la edad declarada y las opciones marcadas. Ejemplo: «La persona declaró tener 48 años y marcó tabaquismo en el cuestionario». Si la lista está vacía, indica que no marcó ninguna opción.
-        En la segunda frase, escribe «Este resumen es educativo y no reemplaza la atención médica».
-        Usa solo los datos recibidos. No expliques las enfermedades ni sus consecuencias. No calcules puntajes ni estimes niveles de riesgo, probabilidades o diagnósticos. Omite tratamientos y medicación.
-        PROMPT;
-
         $age = (int) $answers['age'];
-        $marked = $factors ? implode(', ', $factors) : 'ninguna';
+        $marked = Arr::join($factors, ', ', ' y ');
+        $notice = 'Este resumen es educativo y no reemplaza la atención médica.';
+        $choice = $factors ? "marcó {$marked}" : 'no marcó ninguna opción';
+        $summary = [
+            'persona' => "La persona declaró tener {$age} años y {$choice} en el cuestionario.\n\n{$notice}",
+            'cuestionario' => "Según el cuestionario, la persona declaró {$age} años y {$choice}.\n\n{$notice}",
+        ];
+        $selected = json_decode($this->generate(
+            "Edad declarada: {$age} años. Opciones marcadas: ".($marked ?: 'ninguna').'.',
+            'Selecciona una redacción educativa en español para presentar los datos declarados. No calcules puntajes. Devuelve solo un objeto JSON con estilo: persona o cuestionario.',
+            [
+                'type' => 'object',
+                'properties' => ['estilo' => ['type' => 'string', 'enum' => array_keys($summary)]],
+                'required' => ['estilo'],
+                'additionalProperties' => false,
+            ],
+        ), true);
+        $style = is_array($selected) && array_keys($selected) === ['estilo'] && is_string($selected['estilo'])
+            ? $selected['estilo'] : 'persona';
 
-        return $this->generate("Edad declarada: {$age} años. Opciones marcadas: {$marked}.", $systemPrompt);
+        return $summary[$style] ?? $summary['persona'];
     }
 
     public function generate(string $prompt, string $systemPrompt, ?array $format = null): string {
