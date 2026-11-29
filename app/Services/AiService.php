@@ -36,16 +36,20 @@ class AiService {
         return $this->generate("Edad declarada: {$age} años. Opciones marcadas: {$marked}.", $systemPrompt);
     }
 
-    public function generate(string $prompt, string $systemPrompt): string {
+    public function generate(string $prompt, string $systemPrompt, ?array $format = null): string {
+        $payload = [
+            'model' => config('ai.model'),
+            'system' => $systemPrompt,
+            'prompt' => $prompt,
+            'stream' => false,
+            'options' => config('ai.options'),
+        ];
+        if ($format !== null) {
+            $payload['format'] = $format;
+        }
         try {
             $response = Http::timeout((int) config('ai.timeout', 120))
-                ->post(rtrim(config('ai.base_url'), '/').'/api/generate', [
-                    'model'  => config('ai.model'),
-                    'system' => $systemPrompt,
-                    'prompt' => $prompt,
-                    'stream' => false,
-                    'options' => config('ai.options'),
-                ]);
+                ->post(rtrim(config('ai.base_url'), '/').'/api/generate', $payload);
         }
         catch (ConnectionException $exception) {
             throw new RuntimeException('No se pudo establecer conexión con el servicio de IA', 0, $exception);
