@@ -9,6 +9,21 @@ use App\Models\User;
 
 class DoctorController extends Controller {
     private const PROFILE_RELATIONS = ['user:id,name,email', 'city', 'hospital'];
+    private const AVAILABLE_DAYS_RULES = [
+        'available_days' => ['sometimes', 'required', 'array', 'list', 'min:1', 'max:7'],
+        'available_days.*' => ['required', 'integer:strict', 'between:1,7', 'distinct'],
+    ];
+    private const AVAILABLE_DAYS_MESSAGES = [
+        'available_days.required' => 'Selecciona al menos un día de atención.',
+        'available_days.array' => 'Los días de atención deben enviarse como una lista.',
+        'available_days.list' => 'Los días de atención deben enviarse como una lista.',
+        'available_days.min' => 'Selecciona al menos un día de atención.',
+        'available_days.max' => 'Selecciona hasta siete días de atención.',
+        'available_days.*.required' => 'Cada día de atención debe ser un número del 1 al 7.',
+        'available_days.*.integer' => 'Cada día de atención debe ser un número del 1 al 7.',
+        'available_days.*.between' => 'Cada día de atención debe ser un número del 1 al 7.',
+        'available_days.*.distinct' => 'Selecciona cada día de atención una sola vez.',
+    ];
 
     // Listar doctores
     public function index() {
@@ -37,7 +52,8 @@ class DoctorController extends Controller {
             'description' => ['nullable', 'string'],
             'start_time'  => ['required', 'date_format:H:i'],
             'end_time'    => ['required', 'date_format:H:i', 'after:start_time'],
-        ]);
+            ...self::AVAILABLE_DAYS_RULES,
+        ], self::AVAILABLE_DAYS_MESSAGES);
 
         $user = User::find($validated['user_id']);
 
@@ -109,7 +125,8 @@ class DoctorController extends Controller {
             'description' => ['nullable', 'string'],
             'start_time'  => ['required', 'date_format:H:i'],
             'end_time'    => ['required', 'date_format:H:i', 'after:start_time'],
-        ]);
+            ...self::AVAILABLE_DAYS_RULES,
+        ], self::AVAILABLE_DAYS_MESSAGES);
 
         $doctor->update($validated);
 

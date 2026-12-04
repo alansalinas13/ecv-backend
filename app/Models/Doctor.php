@@ -14,6 +14,11 @@ class Doctor extends Model {
         'description',
         'start_time',
         'end_time',
+        'available_days',
+    ];
+
+    protected $casts = [
+        'available_days' => 'array',
     ];
 
     public function user() {

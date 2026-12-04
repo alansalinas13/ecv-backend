@@ -51,6 +51,12 @@ class AppointmentController extends Controller {
             $doctor = Doctor::lockForUpdate()->find($validated['doctor_id']);
             abort_unless($doctor, 404, 'Doctor no encontrado');
 
+            abort_if(
+                $doctor->available_days !== null && !in_array($date->dayOfWeekIso, $doctor->available_days, true),
+                400,
+                'El doctor no atiende el día seleccionado'
+            );
+
             $appointmentTime = $date->format('H:i:s');
             if ($doctor->start_time && $doctor->end_time) {
                 abort_if(
