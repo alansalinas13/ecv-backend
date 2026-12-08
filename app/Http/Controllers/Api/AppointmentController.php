@@ -15,6 +15,8 @@ use Illuminate\Support\Facades\Log;
 use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 
 class AppointmentController extends Controller {
+    private const MINIMUM_GAP_MINUTES = 30;
+
     private function visibleAppointments(User $user): Builder {
         return match ((int) $user->role) {
             1 => Appointment::query(),
@@ -43,8 +45,9 @@ class AppointmentController extends Controller {
         $validated = $request->validate([
             'doctor_id'        => ['required', 'integer', 'exists:doctors,id'],
             'appointment_date' => ['required', 'date', 'after:now'],
+            'confirm_same_day' => ['sometimes', 'boolean'],
         ]);
-        $date = Carbon::parse($validated['appointment_date'])->setTimezone(config('app.timezone'));
+        $date = Carbon::parse($validated['appointment_date'])->setTimezone(config('app.timezone'))->setMicrosecond(0);
 
         $appointment = DB::transaction(function () use ($validated, $user, $date) {
             // Coordina el alta con la revisión de citas al deshabilitar al paciente.
@@ -71,11 +74,19 @@ class AppointmentController extends Controller {
                 );
             }
 
-            abort_if(
-                $this->blockingAppointments($doctor->id, $date->toDateTimeString())->exists(),
-                400,
-                'El doctor ya tiene una cita en ese horario'
-            );
+            $this->ensureAppointmentGap($patient->id, $doctor->id, $date);
+
+            $dayStart = $date->copy()->startOfDay();
+            if (empty($validated['confirm_same_day']) && $patient->appointments()
+                ->where('status', '!=', 'cancelled')
+                ->where('appointment_date', '>=', $dayStart)
+                ->where('appointment_date', '<', $dayStart->copy()->addDay())
+                ->exists()) {
+                abort(response()->json([
+                    'code' => 'same_day_confirmation_required',
+                    'message' => 'Ya tienes una cita agendada ese día.',
+                ], 409));
+            }
 
             return Appointment::create([
                 'user_id'          => $user->id,
@@ -129,11 +140,7 @@ class AppointmentController extends Controller {
             abort_unless($current, 404, 'Cita no encontrada');
 
             if ($current->status === 'cancelled' && $validated['status'] !== 'cancelled') {
-                abort_if(
-                    $this->blockingAppointments($current->doctor_id, $current->appointment_date)->exists(),
-                    400,
-                    'El doctor ya tiene una cita en ese horario'
-                );
+                $this->ensureAppointmentGap($current->user_id, $current->doctor_id, Carbon::parse($current->appointment_date));
             }
 
             $current->update(['status' => $validated['status']]);
@@ -144,9 +151,14 @@ class AppointmentController extends Controller {
         return response()->json($appointment);
     }
 
-    private function blockingAppointments(int $doctorId, string $date): Builder {
-        return Appointment::where('doctor_id', $doctorId)
-            ->where('appointment_date', $date)
-            ->where('status', '!=', 'cancelled');
+    private function ensureAppointmentGap(int $patientId, int $doctorId, Carbon $date): void {
+        $nearby = Appointment::where('status', '!=', 'cancelled')
+            ->where('appointment_date', '>', $date->copy()->subMinutes(self::MINIMUM_GAP_MINUTES))
+            ->where('appointment_date', '<', $date->copy()->addMinutes(self::MINIMUM_GAP_MINUTES));
+
+        abort_if((clone $nearby)->where('user_id', $patientId)->exists(), 400,
+            'Debe haber al menos 30 minutos entre tus citas.');
+        abort_if($nearby->where('doctor_id', $doctorId)->exists(), 400,
+            'El doctor tiene otra cita a menos de 30 minutos del horario elegido.');
     }
 }
