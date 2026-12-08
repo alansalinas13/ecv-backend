@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rules\Password;
 
@@ -90,26 +91,42 @@ class UserController extends Controller {
         ]);
     }
 
-    // Eliminar usuario
-    public function destroy(Request $request, $id) {
-        $user = User::find($id);
-
-        if (!$user) {
-            return response()->json([
-                'message' => 'Usuario no encontrado'
-            ], 404);
-        }
-
-        if ($request->user()->id === $user->id) {
-            return response()->json([
-                'message' => 'No puedes eliminar tu propio usuario'
-            ], 400);
-        }
-
-        $user->delete();
-
-        return response()->json([
-            'message' => 'Usuario eliminado correctamente'
+    public function updateStatus(Request $request, $id) {
+        $validated = $request->validate([
+            'is_enabled' => ['required', 'boolean'],
         ]);
+
+        return $this->setEnabled($request, $id, (bool) $validated['is_enabled']);
+    }
+
+    // Compatibilidad para clientes que todavía usan DELETE.
+    public function disable(Request $request, $id) {
+        return $this->setEnabled($request, $id, false);
+    }
+
+    private function setEnabled(Request $request, $id, bool $enabled) {
+        return DB::transaction(function () use ($request, $id, $enabled) {
+            $user = User::lockForUpdate()->find($id);
+
+            if (!$user) {
+                return response()->json(['message' => 'Usuario no encontrado'], 404);
+            }
+
+            if (!$enabled && $request->user()->id === $user->id) {
+                return response()->json(['message' => 'No puedes deshabilitar tu propio usuario'], 400);
+            }
+
+            $user->is_enabled = $enabled;
+            $user->save();
+
+            if (!$enabled) {
+                $user->tokens()->delete();
+            }
+
+            return response()->json([
+                'message' => $enabled ? 'Usuario habilitado correctamente' : 'Usuario deshabilitado correctamente',
+                'user' => $user,
+            ]);
+        });
     }
 }

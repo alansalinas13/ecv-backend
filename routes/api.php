@@ -11,20 +11,21 @@ use App\Http\Controllers\Api\HospitalController;
 use App\Http\Controllers\Api\CityController;
 use App\Http\Controllers\Api\UserController;
 use App\Http\Controllers\Api\AiController;
+use App\Http\Middleware\EnsureUserIsEnabled;
 
 Route::get('/test', function () {
     return response()->json(['message' => 'API funcionando']);
 });
 ////test para autorizaciones
-Route::middleware(['auth:sanctum', 'role:1'])->get('/admin-test', function () {
+Route::middleware(['auth:sanctum', EnsureUserIsEnabled::class, 'role:1'])->get('/admin-test', function () {
     return response()->json(['message' => 'Acceso admin']);
 });
 
-Route::middleware(['auth:sanctum', 'role:2'])->get('/doctor-test', function () {
+Route::middleware(['auth:sanctum', EnsureUserIsEnabled::class, 'role:2'])->get('/doctor-test', function () {
     return response()->json(['message' => 'Acceso doctor']);
 });
 
-Route::middleware(['auth:sanctum', 'role:3'])->get('/user-test', function () {
+Route::middleware(['auth:sanctum', EnsureUserIsEnabled::class, 'role:3'])->get('/user-test', function () {
     return response()->json(['message' => 'Acceso usuario']);
 });
 
@@ -33,13 +34,13 @@ Route::prefix('auth')->group(function () {
     Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:10,1');
     Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
 
-    Route::middleware('auth:sanctum')->group(function () {
+    Route::middleware(['auth:sanctum', EnsureUserIsEnabled::class])->group(function () {
         Route::post('/logout', [AuthController::class, 'logout']);
         Route::get('/me', [AuthController::class, 'me']);
     });
 });
 
-Route::middleware('auth:sanctum')->group(function () {
+Route::middleware(['auth:sanctum', EnsureUserIsEnabled::class])->group(function () {
     ///doctors
     Route::get('/doctors', [DoctorController::class, 'index']);
     Route::get('/doctors/{id}', [DoctorController::class, 'show']);
@@ -105,12 +106,13 @@ Route::middleware('auth:sanctum')->group(function () {
     });
 });
 
-Route::middleware(['auth:sanctum', 'role:1'])->group(function () {
+Route::middleware(['auth:sanctum', EnsureUserIsEnabled::class, 'role:1'])->group(function () {
     Route::get('/users', [UserController::class, 'index']);
     Route::get('/users/{id}', [UserController::class, 'show']);
     Route::post('/users', [UserController::class, 'store']);
     Route::put('/users/{id}', [UserController::class, 'update']);
-    Route::delete('/users/{id}', [UserController::class, 'destroy']);
+    Route::patch('/users/{id}/status', [UserController::class, 'updateStatus']);
+    Route::delete('/users/{id}', [UserController::class, 'disable']);
 });
 
 
