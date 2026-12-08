@@ -2,13 +2,12 @@
 
 namespace App\Notifications;
 
-use Illuminate\Support\Collection;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
 class PatientDisabledNotification extends Notification
 {
-    public function __construct(public string $patientName, public Collection $appointments)
+    public function __construct(public array $appointmentIds)
     {
     }
 
@@ -20,15 +19,13 @@ class PatientDisabledNotification extends Notification
     public function toMail(object $notifiable): MailMessage
     {
         $mail = (new MailMessage)
-            ->subject('Citas agendadas con un paciente cuya cuenta fue deshabilitada')
-            ->greeting('Hola '.$notifiable->name)
-            ->line("La cuenta de {$this->patientName} fue deshabilitada en ECV. Estas citas siguen agendadas:");
+            ->subject('Revisión de citas en ECV')
+            ->greeting('Hola')
+            ->line('Estas citas siguen agendadas y requieren revisión porque la cuenta de un paciente fue deshabilitada.');
 
-        foreach ($this->appointments as $appointment) {
-            $status = $appointment->status === 'confirmed' ? 'Confirmada' : 'Pendiente';
-            $mail->line("Cita #{$appointment->id} · {$appointment->appointment_date} · {$status}");
-        }
+        $mail->line('Citas: #'.implode(', #', $this->appointmentIds));
 
-        return $mail->line('Ingresa a Citas en ECV para revisar cada turno. Puedes cancelar la cita, confirmar una pendiente o mantener una que ya esté confirmada.');
+        return $mail->line('Inicia sesión en ECV y abre Citas para consultar los datos y decidir si corresponde confirmar, mantener o cancelar cada cita.')
+            ->salutation('Equipo ECV');
     }
 }

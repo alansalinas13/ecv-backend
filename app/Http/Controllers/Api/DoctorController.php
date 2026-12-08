@@ -9,7 +9,7 @@ use App\Models\User;
 use Illuminate\Support\Carbon;
 
 class DoctorController extends Controller {
-    private const PROFILE_RELATIONS = ['user:id,name,email', 'city', 'hospital'];
+    private const PROFILE_RELATIONS = ['user:id,name,email,is_enabled', 'city', 'hospital'];
     private const AVAILABLE_DAYS_RULES = [
         'available_days' => ['sometimes', 'required', 'array', 'list', 'min:1', 'max:7'],
         'available_days.*' => ['required', 'integer:strict', 'between:1,7', 'distinct'],
@@ -27,9 +27,12 @@ class DoctorController extends Controller {
     ];
 
     // Listar doctores
-    public function index() {
+    public function index(Request $request) {
         return response()->json(
-            Doctor::with(self::PROFILE_RELATIONS)->orderBy('id', 'desc')->get()
+            Doctor::with(self::PROFILE_RELATIONS)
+                ->when($request->boolean('bookable'), fn ($query) =>
+                    $query->whereHas('user', fn ($user) => $user->where('is_enabled', true)))
+                ->orderBy('id', 'desc')->get()
         );
     }
 
@@ -55,6 +58,7 @@ class DoctorController extends Controller {
             'start_time' => $doctor->start_time,
             'end_time' => $doctor->end_time,
             'occupied' => $occupied,
+            'accepts_appointments' => (bool) $doctor->user?->is_enabled,
         ]);
     }
 

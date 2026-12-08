@@ -57,6 +57,12 @@ class AppointmentController extends Controller {
             // Serializa las altas y los cambios de estado para el mismo doctor.
             $doctor = Doctor::lockForUpdate()->find($validated['doctor_id']);
             abort_unless($doctor, 404, 'Doctor no encontrado');
+            if (!$doctor->user?->is_enabled) {
+                abort(response()->json([
+                    'code' => 'doctor_unavailable',
+                    'message' => 'El doctor no está disponible para nuevas citas.',
+                ], 409));
+            }
 
             abort_if(
                 $doctor->available_days !== null && !in_array($date->dayOfWeekIso, $doctor->available_days, true),

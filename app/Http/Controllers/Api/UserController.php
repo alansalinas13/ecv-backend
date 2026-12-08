@@ -142,6 +142,10 @@ class UserController extends Controller {
                 );
             }
 
+            if ($user->is_enabled !== $enabled) {
+                // Coordina el cambio con las reservas que bloquean el perfil del doctor.
+                $user->doctor()->lockForUpdate()->get(['id']);
+            }
             $user->is_enabled = $enabled;
             $user->save();
 
@@ -162,7 +166,7 @@ class UserController extends Controller {
             }
 
             try {
-                $recipient->notify(new PatientDisabledNotification($user->name, $doctorAppointments));
+                $recipient->notify(new PatientDisabledNotification($doctorAppointments->modelKeys()));
             }
             catch (Throwable) {
                 $failed++;
