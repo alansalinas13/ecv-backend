@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use App\Models\Doctor;
 use App\Models\User;
+use Illuminate\Support\Carbon;
 
 class DoctorController extends Controller {
     private const PROFILE_RELATIONS = ['user:id,name,email', 'city', 'hospital'];
@@ -30,6 +31,31 @@ class DoctorController extends Controller {
         return response()->json(
             Doctor::with(self::PROFILE_RELATIONS)->orderBy('id', 'desc')->get()
         );
+    }
+
+    public function availability(Request $request, Doctor $doctor) {
+        $validated = $request->validate([
+            'start' => ['required', 'date_format:Y-m-d'],
+            'end' => ['required', 'date_format:Y-m-d', 'after:start'],
+        ]);
+
+        $start = Carbon::parse($validated['start'])->startOfDay();
+        $end = Carbon::parse($validated['end'])->startOfDay();
+        abort_if($end->gt($start->copy()->addDays(62)), 422, 'Consulta un intervalo de hasta 62 días.');
+
+        $occupied = $doctor->appointments()
+            ->where('status', '!=', 'cancelled')
+            ->where('appointment_date', '>=', $start)
+            ->where('appointment_date', '<', $end)
+            ->orderBy('appointment_date')
+            ->pluck('appointment_date');
+
+        return response()->json([
+            'available_days' => $doctor->available_days,
+            'start_time' => $doctor->start_time,
+            'end_time' => $doctor->end_time,
+            'occupied' => $occupied,
+        ]);
     }
 
     // Usuarios disponibles para crear perfil de doctor (solo admin)

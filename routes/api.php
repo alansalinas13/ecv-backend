@@ -44,6 +44,7 @@ Route::middleware(['auth:sanctum', EnsureUserIsEnabled::class])->group(function 
     ///doctors
     Route::get('/doctors', [DoctorController::class, 'index']);
     Route::get('/doctors/{id}', [DoctorController::class, 'show']);
+    Route::get('/doctors/{doctor}/availability', [DoctorController::class, 'availability'])->whereNumber('doctor');
 
     Route::middleware('role:1')->group(function () {
         Route::get('/doctor-users/available', [DoctorController::class, 'availableDoctorUsers']);
