@@ -4,10 +4,14 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Notifications\PatientDisabledNotification;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rules\Password;
+use Throwable;
 
 class UserController extends Controller {
     // Listar usuarios
@@ -91,12 +95,29 @@ class UserController extends Controller {
         ]);
     }
 
+    public function disablePreview($id) {
+        $user = User::find($id);
+        abort_unless($user, 404, 'Usuario no encontrado');
+        $appointments = $this->upcomingAppointments($user);
+
+        return response()->json([
+            'review' => $this->appointmentReview($appointments),
+            'appointments' => $appointments->map(fn ($appointment) => [
+                'id' => $appointment->id,
+                'appointment_date' => $appointment->appointment_date,
+                'status' => $appointment->status,
+                'doctor_name' => $appointment->doctor?->user?->name,
+            ]),
+        ]);
+    }
+
     public function updateStatus(Request $request, $id) {
         $validated = $request->validate([
             'is_enabled' => ['required', 'boolean'],
+            'appointment_review' => ['nullable', 'string', 'size:64'],
         ]);
 
-        return $this->setEnabled($request, $id, (bool) $validated['is_enabled']);
+        return $this->setEnabled($request, $id, (bool) $validated['is_enabled'], $validated['appointment_review'] ?? null);
     }
 
     // Compatibilidad para clientes que todavía usan DELETE.
@@ -104,16 +125,20 @@ class UserController extends Controller {
         return $this->setEnabled($request, $id, false);
     }
 
-    private function setEnabled(Request $request, $id, bool $enabled) {
-        return DB::transaction(function () use ($request, $id, $enabled) {
+    private function setEnabled(Request $request, $id, bool $enabled, ?string $review = null) {
+        [$user, $appointments] = DB::transaction(function () use ($request, $id, $enabled, $review) {
             $user = User::lockForUpdate()->find($id);
+            abort_unless($user, 404, 'Usuario no encontrado');
+            abort_if(!$enabled && $request->user()->id === $user->id, 400, 'No puedes deshabilitar tu propio usuario');
 
-            if (!$user) {
-                return response()->json(['message' => 'Usuario no encontrado'], 404);
-            }
-
-            if (!$enabled && $request->user()->id === $user->id) {
-                return response()->json(['message' => 'No puedes deshabilitar tu propio usuario'], 400);
+            $appointments = new Collection;
+            if (!$enabled && $user->is_enabled) {
+                $appointments = $this->upcomingAppointments($user);
+                abort_if(
+                    $review !== $this->appointmentReview($appointments),
+                    409,
+                    'Revisa las citas vigentes antes de confirmar la deshabilitación.'
+                );
             }
 
             $user->is_enabled = $enabled;
@@ -123,10 +148,51 @@ class UserController extends Controller {
                 $user->tokens()->delete();
             }
 
-            return response()->json([
-                'message' => $enabled ? 'Usuario habilitado correctamente' : 'Usuario deshabilitado correctamente',
-                'user' => $user,
-            ]);
+            return [$user, $appointments];
         });
+
+        $failed = 0;
+        foreach ($appointments->groupBy('doctor.user_id') as $doctorAppointments) {
+            $recipient = $doctorAppointments->first()->doctor?->user;
+
+            if (!$recipient?->email) {
+                $failed++;
+                continue;
+            }
+
+            try {
+                $recipient->notify(new PatientDisabledNotification($user->name, $doctorAppointments));
+            }
+            catch (Throwable) {
+                $failed++;
+                Log::warning('No se pudo avisar a un doctor sobre una cuenta deshabilitada.');
+            }
+        }
+
+        return response()->json([
+            'message' => $enabled ? 'Usuario habilitado correctamente' : 'Usuario deshabilitado correctamente',
+            'user' => $user,
+            'failed_notifications' => $failed,
+        ]);
+    }
+
+    private function upcomingAppointments(User $user): Collection {
+        return $user->appointments()
+            ->whereIn('status', ['pending', 'confirmed'])
+            ->where('appointment_date', '>=', now())
+            ->with('doctor.user:id,name,email')
+            ->orderBy('appointment_date')
+            ->orderBy('id')
+            ->get();
+    }
+
+    private function appointmentReview(Collection $appointments): ?string {
+        if ($appointments->isEmpty()) {
+            return null;
+        }
+
+        return hash('sha256', $appointments->map(fn ($appointment) => [
+            $appointment->id, $appointment->doctor_id, $appointment->appointment_date, $appointment->status,
+        ])->toJson());
     }
 }

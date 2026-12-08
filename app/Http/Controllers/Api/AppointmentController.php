@@ -47,6 +47,10 @@ class AppointmentController extends Controller {
         $date = Carbon::parse($validated['appointment_date'])->setTimezone(config('app.timezone'));
 
         $appointment = DB::transaction(function () use ($validated, $user, $date) {
+            // Coordina el alta con la revisión de citas al deshabilitar al paciente.
+            $patient = User::lockForUpdate()->find($user->id);
+            abort_unless($patient?->is_enabled, 401, 'Tu cuenta está deshabilitada');
+
             // Serializa las altas y los cambios de estado para el mismo doctor.
             $doctor = Doctor::lockForUpdate()->find($validated['doctor_id']);
             abort_unless($doctor, 404, 'Doctor no encontrado');
@@ -116,6 +120,7 @@ class AppointmentController extends Controller {
         ]);
 
         $appointment = DB::transaction(function () use ($appointment, $user, $validated) {
+            User::lockForUpdate()->findOrFail($appointment->user_id);
             $doctor = Doctor::lockForUpdate()->find($appointment->doctor_id);
             abort_unless($doctor, 404, 'Cita no encontrada');
             abort_unless($doctor->user_id === $user->id, 403, 'No autorizado');

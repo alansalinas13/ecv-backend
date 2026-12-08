@@ -111,6 +111,7 @@ Route::middleware(['auth:sanctum', EnsureUserIsEnabled::class, 'role:1'])->group
     Route::get('/users/{id}', [UserController::class, 'show']);
     Route::post('/users', [UserController::class, 'store']);
     Route::put('/users/{id}', [UserController::class, 'update']);
+    Route::get('/users/{id}/disable-preview', [UserController::class, 'disablePreview'])->whereNumber('id');
     Route::patch('/users/{id}/status', [UserController::class, 'updateStatus']);
     Route::delete('/users/{id}', [UserController::class, 'disable']);
 });
