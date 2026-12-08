@@ -5,12 +5,12 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Notifications\PatientDisabledNotification;
+use App\Rules\AccountPassword;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Validation\Rules\Password;
 use Throwable;
 
 class UserController extends Controller {
@@ -39,7 +39,7 @@ class UserController extends Controller {
         $validated = $request->validate([
             'name'     => ['required', 'string', 'max:255'],
             'email'    => ['required', 'email', 'max:255', 'unique:users,email'],
-            'password' => ['required', 'confirmed', Password::min(6)],
+            'password' => ['required', new AccountPassword, 'confirmed'],
             'role'     => ['required', 'integer', 'in:1,2,3'],
             'phone'    => ['nullable', 'string', 'max:50'],
         ]);
@@ -72,7 +72,7 @@ class UserController extends Controller {
             'name'     => ['required', 'string', 'max:255'],
             'email'    => ['required', 'email', 'max:255', 'unique:users,email,'.$user->id],
             'role'     => ['required', 'integer', 'in:1,2,3'],
-            'password' => ['nullable', 'confirmed', Password::min(6)],
+            'password' => ['nullable', new AccountPassword, 'confirmed'],
             'phone'    => ['nullable', 'string', 'max:50'],
         ]);
 
