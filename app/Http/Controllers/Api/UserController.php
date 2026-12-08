@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Notifications\PatientDisabledNotification;
 use App\Rules\AccountPassword;
+use App\Rules\ContactPhone;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -41,7 +42,7 @@ class UserController extends Controller {
             'email'    => ['required', 'email', 'max:255', 'unique:users,email'],
             'password' => ['required', new AccountPassword, 'confirmed'],
             'role'     => ['required', 'integer', 'in:1,2,3'],
-            'phone'    => ['nullable', 'string', 'max:50'],
+            'phone'    => ['bail', 'nullable', 'string', 'max:50', new ContactPhone],
         ]);
 
         $user = User::create([
@@ -73,7 +74,7 @@ class UserController extends Controller {
             'email'    => ['required', 'email', 'max:255', 'unique:users,email,'.$user->id],
             'role'     => ['required', 'integer', 'in:1,2,3'],
             'password' => ['nullable', new AccountPassword, 'confirmed'],
-            'phone'    => ['nullable', 'string', 'max:50'],
+            'phone'    => ['bail', 'nullable', 'string', 'max:50', new ContactPhone],
         ]);
 
         $data = [

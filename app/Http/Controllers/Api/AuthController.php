@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use App\Models\User;
 use App\Rules\AccountPassword;
+use App\Rules\ContactPhone;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
@@ -19,7 +20,7 @@ class AuthController extends Controller {
             'name'     => ['required', 'string', 'max:255'],
             'email'    => ['required', 'email', 'max:255', 'unique:users,email'],
             'password' => ['required', new AccountPassword, 'confirmed'],
-            'phone'    => ['nullable', 'string', 'max:50']
+            'phone'    => ['bail', 'nullable', 'string', 'max:50', new ContactPhone]
         ]);
 
         return DB::transaction(function () use ($validated) {
