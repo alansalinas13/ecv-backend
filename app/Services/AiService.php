@@ -48,13 +48,13 @@ class AiService {
         return $summary[$style] ?? $summary['persona'];
     }
 
-    public function generate(string $prompt, string $systemPrompt, ?array $format = null): string {
+    public function generate(string $prompt, string $systemPrompt, ?array $format = null, array $options = []): string {
         $payload = [
             'model' => config('ai.model'),
             'system' => $systemPrompt,
             'prompt' => $prompt,
             'stream' => false,
-            'options' => config('ai.options'),
+            'options' => array_replace(config('ai.options'), $options),
         ];
         if ($format !== null) {
             $payload['format'] = $format;
