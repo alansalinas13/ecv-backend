@@ -37,7 +37,12 @@ class AppointmentController extends Controller {
             $relations[] = 'doctor.user:id,name';
         }
 
-        return response()->json($this->visibleAppointments($user)->with($relations)->get());
+        $appointments = $this->visibleAppointments($user)->with($relations)->get();
+        if ((int) $user->role === 2) {
+            $appointments->each->append('status_change_deadline');
+        }
+
+        return response()->json($appointments);
     }
 
     public function store(Request $request) {
@@ -123,6 +128,10 @@ class AppointmentController extends Controller {
 
         abort_unless($appointment, 404, 'Cita no encontrada');
 
+        if ((int) $request->user()->role === 2) {
+            $appointment->append('status_change_deadline');
+        }
+
         return response()->json($appointment);
     }
 
@@ -145,8 +154,17 @@ class AppointmentController extends Controller {
             $current = Appointment::find($appointment->id);
             abort_unless($current, 404, 'Cita no encontrada');
 
+            $startsAt = $current->startsAt();
+            $isCompletion = $current->status === 'confirmed' && $validated['status'] === 'completed';
+            if ($startsAt->lte(now()) && !$isCompletion) {
+                abort(response()->json([
+                    'code' => 'appointment_status_locked',
+                    'message' => 'Después de la hora de la cita, solo se puede marcar una cita confirmada como completada.',
+                ], 409));
+            }
+
             if ($current->status === 'cancelled' && $validated['status'] !== 'cancelled') {
-                $this->ensureAppointmentGap($current->user_id, $current->doctor_id, Carbon::parse($current->appointment_date));
+                $this->ensureAppointmentGap($current->user_id, $current->doctor_id, $startsAt);
             }
 
             $current->update(['status' => $validated['status']]);

@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Carbon;
 
 class Appointment extends Model {
     protected $fillable = [
@@ -11,6 +12,14 @@ class Appointment extends Model {
         'appointment_date',
         'status'
     ];
+
+    public function startsAt(): Carbon {
+        return Carbon::parse($this->appointment_date, config('app.timezone'));
+    }
+
+    public function getStatusChangeDeadlineAttribute(): string {
+        return $this->startsAt()->toIso8601String();
+    }
 
     public function user() {
         return $this->belongsTo(User::class);
